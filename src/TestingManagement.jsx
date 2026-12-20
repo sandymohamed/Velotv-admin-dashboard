@@ -31,7 +31,7 @@ export default function TestingManagement({api,revision,onStatus}) {
     const start=new Date(); const end=new Date(Date.now()+21*86400000);
     return {name:'',description:'',starts_at:inputDate(start),ends_at:inputDate(end),max_devices:20,auto_enrollment:true,auto_activation:true,detailed_tracking:true,status:'draft',default_demo_playlist_id:''};
   });
-  const [playlistForm,setPlaylistForm]=useState({name:'',description:'',change_note:'Initial version',playlist_json:'{\n  "format": "m3u",\n  "url": ""\n}'});
+  const [playlistForm,setPlaylistForm]=useState({name:'',description:'',change_note:'Initial version',playlist_json:'{\n  "name": "VeloTV Demo",\n  "type": "m3u",\n  "m3uUrl": "https://your-demo-playlist.m3u"\n}'});
 
   const load=useCallback(async()=>{
     setError('');
