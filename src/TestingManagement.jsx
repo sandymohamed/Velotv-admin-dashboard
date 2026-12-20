@@ -6,7 +6,7 @@ const inputDate = date => {
   return value.toISOString().slice(0,16);
 };
 const asIso = value => new Date(value).toISOString();
-const stamp = value => value ? new Date(value.replace(' ','T')+'Z').toLocaleString() : '—';
+const stamp = value => { if (!value) return '—'; const text=String(value); return new Date(text.includes('T') ? text : text.replace(' ','T')+'Z').toLocaleString(); };
 const Button = ({children,...props}) => <button className="secondary" {...props}>{children}</button>;
 
 export default function TestingManagement({api,revision,onStatus}) {
@@ -19,12 +19,14 @@ export default function TestingManagement({api,revision,onStatus}) {
   const [activity,setActivity]=useState(null);
   const [playlists,setPlaylists]=useState([]);
   const [feedback,setFeedback]=useState([]);
+  const [report,setReport]=useState(null);
+  const [settingsForm,setSettingsForm]=useState(null);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [windowForm,setWindowForm]=useState({starts_at:'',ends_at:'',reason:''});
   const [campaignForm,setCampaignForm]=useState(()=>{
     const start=new Date(); const end=new Date(Date.now()+21*86400000);
-    return {name:'',description:'',starts_at:inputDate(start),ends_at:inputDate(end),max_devices:20,auto_enrollment:true,auto_activation:true,detailed_tracking:true,status:'draft'};
+    return {name:'',description:'',starts_at:inputDate(start),ends_at:inputDate(end),max_devices:20,auto_enrollment:true,auto_activation:true,detailed_tracking:true,status:'draft',default_demo_playlist_id:''};
   });
   const [playlistForm,setPlaylistForm]=useState({name:'',description:'',change_note:'Initial version',playlist_json:'{\n  "format": "m3u",\n  "url": ""\n}'});
 
@@ -48,6 +50,16 @@ export default function TestingManagement({api,revision,onStatus}) {
     return()=>{live=false;};
   },[api,selected,deviceStatus,revision]);
 
+  useEffect(()=>{
+    if(!current) return;
+    setSettingsForm({max_devices:current.max_devices,auto_enrollment:Boolean(current.auto_enrollment),auto_activation:Boolean(current.auto_activation),detailed_tracking:Boolean(current.detailed_tracking),status:current.status,default_demo_playlist_id:current.default_demo_playlist_id??''});
+  },[selected,campaigns]);
+  useEffect(()=>{
+    if(tab!=='reports'||!selected)return;
+    let live=true;
+    api('testing/campaigns/'+selected+'/report').then(r=>{if(live)setReport(r);}).catch(e=>{if(live)setError(e.message);});
+    return()=>{live=false;};
+  },[api,tab,selected,revision]);
   async function run(action){
     setBusy(true);setError('');
     try{await action();await load();onStatus?.('Testing Management updated.');}
@@ -56,7 +68,7 @@ export default function TestingManagement({api,revision,onStatus}) {
   }
   async function createCampaign(e){
     e.preventDefault();
-    const body={...campaignForm,starts_at:asIso(campaignForm.starts_at),ends_at:asIso(campaignForm.ends_at),max_devices:Number(campaignForm.max_devices)};
+    const body={...campaignForm,starts_at:asIso(campaignForm.starts_at),ends_at:asIso(campaignForm.ends_at),max_devices:Number(campaignForm.max_devices),default_demo_playlist_id:campaignForm.default_demo_playlist_id?Number(campaignForm.default_demo_playlist_id):null};
     await run(async()=>{const r=await api('testing/campaigns',{method:'POST',body});setSelected(String(r.id));setTab('devices');});
   }
   async function addWindow(e){
@@ -87,7 +99,7 @@ export default function TestingManagement({api,revision,onStatus}) {
       {[['Campaigns',overview?.campaigns],['Active devices',overview?.active_devices],['Pending approval',overview?.pending_devices],['Active today',overview?.active_today],['Open feedback',overview?.open_feedback]].map(([label,value])=><div className="panel metric" key={label}><p>{label}</p><strong>{Number(value||0).toLocaleString()}</strong></div>)}
     </div>
     <div className="toolbar testing-tabs">
-      {['campaigns','devices','demo-playlists','feedback'].map(x=><Button key={x} aria-pressed={tab===x} onClick={()=>{setTab(x);setActivity(null);}}>{x.replaceAll('-',' ')}</Button>)}
+      {['campaigns','devices','demo-playlists','reports','settings','feedback'].map(x=><Button key={x} aria-pressed={tab===x} onClick={()=>{setTab(x);setActivity(null);}}>{x.replaceAll('-',' ')}</Button>)}
       <Button onClick={()=>void load()} disabled={busy}>Refresh</Button>
     </div>
     {error&&<p role="alert" className="notice error">{error}</p>}
@@ -103,6 +115,7 @@ export default function TestingManagement({api,revision,onStatus}) {
         </div>
         <div className="form-row">
           {['auto_enrollment','auto_activation','detailed_tracking'].map((key,i)=><label className="check" key={key}><input type="checkbox" checked={campaignForm[key]} onChange={e=>setCampaignForm(v=>({...v,[key]:e.target.checked}))}/>{['Automatic enrollment','Automatic activation','Detailed activity tracking'][i]}</label>)}
+          <label>Default demo playlist<select value={campaignForm.default_demo_playlist_id} onChange={e=>setCampaignForm(v=>({...v,default_demo_playlist_id:e.target.value}))}><option value="">No demo playlist selected</option>{playlists.filter(p=>p.status==='published').map(p=><option key={p.id} value={p.id}>{p.name} · v{p.version}</option>)}</select></label>
           <label>Status<select value={campaignForm.status} onChange={e=>setCampaignForm(v=>({...v,status:e.target.value}))}><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option></select></label>
         </div>
         <button className="primary" disabled={busy}>Create campaign</button>
@@ -130,7 +143,7 @@ export default function TestingManagement({api,revision,onStatus}) {
         <label>Status<select value={deviceStatus} onChange={e=>setDeviceStatus(e.target.value)}>{['all','pending','active','rejected','completed'].map(s=><option key={s}>{s}</option>)}</select></label></div>
       <Table headers={['Device reference','App version','Platform','Status','Enrolled','Last seen','Last playback','Last error','Actions']} rows={devices.map(d=><tr key={d.id}>
         <td>{d.device_ref}</td><td>{d.app_version||'—'}</td><td>{d.platform}</td><td>{d.status}</td><td>{stamp(d.enrolled_at)}</td><td>{stamp(d.last_seen_at)}</td><td>{stamp(d.last_playback_at)}</td><td>{stamp(d.last_error_at)}</td>
-        <td><div className="row-actions"><Button onClick={()=>void showActivity(d.id)}>Activity</Button>{d.status==='pending'&&<><Button disabled={busy} onClick={()=>void decide(d.id,'approve')}>Approve</Button><Button disabled={busy} onClick={()=>void decide(d.id,'reject')}>Reject</Button></>}</div></td>
+        <td><div className="row-actions"><Button onClick={()=>void showActivity(d.id)}>Activity</Button><Button disabled={busy} onClick={()=>void run(()=>api('testing/devices/'+d.id+'/resync',{method:'POST',body:{}}))}>Resync demo</Button>{d.status==='pending'&&<><Button disabled={busy} onClick={()=>void decide(d.id,'approve')}>Approve</Button><Button disabled={busy} onClick={()=>void decide(d.id,'reject')}>Reject</Button></>}</div></td>
       </tr>)}/>
       {activity&&<div className="testing-periods"><div className="section-head"><h3>Device activity · #{activity.id}</h3><Button onClick={()=>setActivity(null)}>Close</Button></div>
         {activity.loading?'Loading activity…':<>
@@ -152,6 +165,23 @@ export default function TestingManagement({api,revision,onStatus}) {
       <Table headers={['Name','Version','Status','Updated','Actions']} rows={playlists.map(p=><tr key={p.id}><td><strong>{p.name}</strong><small>{p.description}</small></td><td>{p.version}</td><td>{p.status}</td><td>{stamp(p.updated_at)}</td><td><div className="row-actions">
         <Button disabled={busy||p.status==='published'} onClick={()=>void run(()=>api('testing/playlists/'+p.id+'/publish',{method:'POST',body:{}}))}>Publish</Button>
       </div></td></tr>)}/>
+    </>}
+    {tab==='reports'&&<>
+      <div className="toolbar"><label>Campaign<select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Choose campaign</option>{campaigns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label></div>
+      <h2>Daily testing report</h2>
+      <Table headers={['Date (UTC)','Devices active','App opened','Playlist loaded','Playback started','Completed','Errors']} rows={(report?.daily||[]).map(x=><tr key={String(x.activity_date)}><td>{String(x.activity_date).slice(0,10)}</td><td>{x.devices}</td><td>{x.app_opened}</td><td>{x.playlist_loaded}</td><td>{x.playback_started}</td><td>{x.playback_completed}</td><td>{x.playback_errors}</td></tr>)}/>
+      <h3>Event totals</h3><Table headers={['Event','Count']} rows={(report?.events||[]).map(x=><tr key={x.event_type}><td>{x.event_type}</td><td>{x.total}</td></tr>)}/>
+    </>}
+    {tab==='settings'&&<>
+      <div className="toolbar"><label>Campaign<select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Choose campaign</option>{campaigns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label></div>
+      {current&&settingsForm&&<form className="form testing-form" onSubmit={e=>{e.preventDefault();void run(()=>api('testing/campaigns/'+selected,{method:'PATCH',body:{...settingsForm,max_devices:Number(settingsForm.max_devices),default_demo_playlist_id:settingsForm.default_demo_playlist_id?Number(settingsForm.default_demo_playlist_id):null}}));}}>
+        <h2>Campaign settings · {current.name}</h2>
+        <label>Maximum devices (minimum 20)<input type="number" min="20" max="100000" value={settingsForm.max_devices} onChange={e=>setSettingsForm(v=>({...v,max_devices:e.target.value}))}/></label>
+        <label>Default published demo playlist<select value={settingsForm.default_demo_playlist_id} onChange={e=>setSettingsForm(v=>({...v,default_demo_playlist_id:e.target.value}))}><option value="">None</option>{playlists.filter(p=>p.status==='published').map(p=><option key={p.id} value={p.id}>{p.name} · v{p.version}</option>)}</select></label>
+        {['auto_enrollment','auto_activation','detailed_tracking'].map((key,i)=><label className="check" key={key}><input type="checkbox" checked={settingsForm[key]} onChange={e=>setSettingsForm(v=>({...v,[key]:e.target.checked}))}/>{['Automatic enrollment','Automatic activation','Detailed tracking'][i]}</label>)}
+        <label>Status<select value={settingsForm.status} onChange={e=>setSettingsForm(v=>({...v,status:e.target.value}))}><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option><option value="completed">Completed</option></select></label>
+        <button className="primary" disabled={busy}>Save settings</button>
+      </form>}
     </>}
     {tab==='feedback'&&<>
       <h2>Tester feedback</h2>
