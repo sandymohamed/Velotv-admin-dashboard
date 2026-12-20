@@ -21,6 +21,9 @@ export default function TestingManagement({api,revision,onStatus}) {
   const [feedback,setFeedback]=useState([]);
   const [report,setReport]=useState(null);
   const [settingsForm,setSettingsForm]=useState(null);
+  const [editingPlaylist,setEditingPlaylist]=useState(null);
+  const [playlistVersions,setPlaylistVersions]=useState([]);
+  const [playlistPreview,setPlaylistPreview]=useState(null);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [windowForm,setWindowForm]=useState({starts_at:'',ends_at:'',reason:''});
@@ -81,17 +84,25 @@ export default function TestingManagement({api,revision,onStatus}) {
     let playlist_json;
     try{playlist_json=JSON.parse(playlistForm.playlist_json);}catch{return setError('Playlist JSON is invalid.');}
     if(!playlist_json || Array.isArray(playlist_json) || typeof playlist_json!=='object')return setError('Playlist data must be a JSON object.');
-    await run(()=>api('testing/playlists',{method:'POST',body:{...playlistForm,playlist_json}}));
-    setPlaylistForm({name:'',description:'',change_note:'',playlist_json:'{\n  "format": "m3u",\n  "url": ""\n}'});
+    await run(()=>api(editingPlaylist ? 'testing/playlists/'+editingPlaylist : 'testing/playlists',{method:editingPlaylist ? 'PATCH' : 'POST',body:{...playlistForm,playlist_json}}));
+    setEditingPlaylist(null);
+    setPlaylistForm({name:'',description:'',change_note:'Initial version',playlist_json:'{\n  "name": "VeloTV Demo",\n  "type": "m3u",\n  "m3uUrl": "https://your-demo-playlist.m3u"\n}'});
   }
   async function decide(id,action){await run(()=>api('testing/devices/'+id+'/decision',{method:'POST',body:{action,notes:''}}));}
   async function showActivity(id){
     try{setActivity({id,loading:true});const result=await api('testing/devices/'+id+'/activity');setActivity({id,...result});}
     catch(e){setError(e.message);setActivity(null);}
   }
-  async function updateFeedback(item,status){
-    await run(()=>api('testing/feedback/'+item.id,{method:'PATCH',body:{status,fixed_version:item.fixed_version||null,admin_response:item.admin_response||''}}));
+  async function updateFeedback(item,status,extra={}){
+    await run(()=>api('testing/feedback/'+item.id,{method:'PATCH',body:{status,fixed_version:extra.fixed_version??item.fixed_version??null,admin_response:extra.admin_response??item.admin_response??''}}));
   }
+  async function editPlaylist(item){
+    try{const result=await api('testing/playlists/'+item.id);const p=result.playlist;setEditingPlaylist(item.id);setPlaylistForm({name:p.name,description:p.description,change_note:'Updated version',playlist_json:JSON.stringify(p.playlist_json,null,2)});setPlaylistVersions(result.versions||[]);setTab('demo-playlists');setError('');}catch(e){setError(e.message);}
+  }
+  async function previewPlaylist(item){
+    try{const result=await api('testing/playlists/'+item.id);setPlaylistPreview(result);setPlaylistVersions(result.versions||[]);}catch(e){setError(e.message);}
+  }
+  async function rollbackPlaylist(id,version){await run(()=>api('testing/playlists/'+id+'/rollback',{method:'POST',body:{version,change_note:'Admin rollback'}}));setPlaylistPreview(null);}
   const current=campaigns.find(x=>String(x.id)===String(selected));
 
   return <section className="panel section testing-management">
@@ -160,12 +171,13 @@ export default function TestingManagement({api,revision,onStatus}) {
         <label>Description<input maxLength="500" value={playlistForm.description} onChange={e=>setPlaylistForm(v=>({...v,description:e.target.value}))}/></label>
         <label>Change note<input maxLength="500" value={playlistForm.change_note} onChange={e=>setPlaylistForm(v=>({...v,change_note:e.target.value}))}/></label>
         <label>Playlist JSON<textarea rows="9" spellCheck="false" value={playlistForm.playlist_json} onChange={e=>setPlaylistForm(v=>({...v,playlist_json:e.target.value}))}/></label>
-        <button className="primary" disabled={busy}>Create demo playlist</button>
+        <button className="primary" disabled={busy}>{editingPlaylist?'Save new version':'Create demo playlist'}</button>
       </form>
       <Table headers={['Name','Version','Status','Updated','Actions']} rows={playlists.map(p=><tr key={p.id}><td><strong>{p.name}</strong><small>{p.description}</small></td><td>{p.version}</td><td>{p.status}</td><td>{stamp(p.updated_at)}</td><td><div className="row-actions">
-        <Button disabled={busy||p.status==='published'} onClick={()=>void run(()=>api('testing/playlists/'+p.id+'/publish',{method:'POST',body:{}}))}>Publish</Button>
+        <Button onClick={()=>void editPlaylist(p)}>Edit</Button><Button onClick={()=>void previewPlaylist(p)}>Preview / versions</Button><Button disabled={busy||p.status==='published'} onClick={()=>void run(()=>api('testing/playlists/'+p.id+'/publish',{method:'POST',body:{}}))}>Publish</Button>
       </div></td></tr>)}/>
     </>}
+    {playlistPreview&&<div className="testing-periods"><div className="section-head"><h3>{playlistPreview.playlist.name} · version history</h3><Button onClick={()=>setPlaylistPreview(null)}>Close</Button></div><pre>{JSON.stringify(playlistPreview.playlist.playlist_json,null,2)}</pre><Table headers={['Version','Change note','Created','Rollback']} rows={playlistVersions.map(v=><tr key={v.version}><td>{v.version}</td><td>{v.change_note}</td><td>{stamp(v.created_at)}</td><td><Button disabled={busy||v.version===playlistPreview.playlist.version} onClick={()=>void rollbackPlaylist(playlistPreview.playlist.id,v.version)}>Rollback to this version</Button></td></tr>)}/></div>}
     {tab==='reports'&&<>
       <div className="toolbar"><label>Campaign<select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Choose campaign</option>{campaigns.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label></div>
       <h2>Daily testing report</h2>
