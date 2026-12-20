@@ -6,10 +6,11 @@ import { money } from './commerce';
 import './commerce.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, CreditCard, KeyRound, LayoutDashboard, LogOut, Monitor, Plus, RefreshCw, Ticket, Users } from 'lucide-react';
+import { Activity, CreditCard, FlaskConical, KeyRound, LayoutDashboard, LogOut, Monitor, Plus, RefreshCw, Ticket, Users } from 'lucide-react';
 import { request } from './api';
 import PasswordSettings from './PasswordSettings';
 import TemporaryPassword from './TemporaryPassword';
+import TestingManagement from './TestingManagement';
 import logo from './velotv-icon.png';
 import './base.css';
 import './style.css';
@@ -19,7 +20,7 @@ const sections = [
   ['overview', 'Overview', LayoutDashboard], ['resellers', 'Resellers', Users], ['agents', 'Sales agents', Users],
   ['devices', 'Devices', Monitor], ['plans', 'Reseller plans', Activity], ['coupon-packages', 'Activation packages', Ticket],
   ['package-offers', 'Package offers', Ticket], ['package-purchases', 'Package purchases', CreditCard],
-  ['payment-methods', 'Payment methods', CreditCard], ['password', 'Update password', KeyRound],
+  ['payment-methods', 'Payment methods', CreditCard], ['testing-management', 'Testing Management', FlaskConical], ['password', 'Update password', KeyRound],
 ];
 const n = value => Number(value ?? 0).toLocaleString('en');
 function date(value) {
@@ -240,7 +241,7 @@ function Console({ session, logout }) {
 
   useEffect(() => {
     if (session.mustChangePassword || section === 'password') { setData({}); setError(''); return; }
-    if (['package-offers', 'package-purchases', 'agents'].includes(section)) { setData({}); setError(''); return; }
+    if (['package-offers', 'package-purchases', 'agents', 'testing-management'].includes(section)) { setData({}); setError(''); return; }
     const controller = new AbortController();
     const options = { signal: controller.signal };
     const query = new URLSearchParams({ search, page });
@@ -283,6 +284,7 @@ function Console({ session, logout }) {
         {status && <p role="status" className={`notice success`}>{status}</p>}
         {error && <p role="alert" className={`notice error`}>{error}</p>}
         {!data && !error && <p role="status">Loading…</p>}
+        {section === 'testing-management' && <TestingManagement api={call} revision={revision} onStatus={setStatus} />}
         {section === 'agents' && <AgentManager api={call} revision={revision} />}
         {section === 'package-offers' && <OfferManager api={call} revision={revision} />}
         {section === 'package-purchases' && <PurchaseHistory api={call} admin revision={revision} />}
